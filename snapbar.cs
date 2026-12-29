@@ -170,17 +170,49 @@ namespace SnapBar
         };
 
         // The layouts shown, in order, on each monitor: from snapbar.ini next to the exe.
-        // "layout = NAME" applies to both; the monitor-specific keys override it.
+        // Specific monitor settings override orientation settings, which override "layout".
         public static SnapLayout[] Landscape = { Named["2x2"] };
         public static SnapLayout[] Portrait = { Named["3x1"] };
+        static readonly Dictionary<string, SnapLayout[]> MonitorLayouts = new Dictionary<string, SnapLayout[]>(StringComparer.OrdinalIgnoreCase);
+
+        // Bounds are stable across restarts and do not depend on Windows' DISPLAY numbering.
+        public static string MonitorId(Screen screen)
+        {
+            var b = screen.Bounds;
+            return b.Width + "x" + b.Height + "@" + b.Left + "," + b.Top;
+        }
+
+        public static SnapLayout[] ForScreen(Screen screen)
+        {
+            SnapLayout[] layouts;
+            if (MonitorLayouts.TryGetValue(MonitorId(screen), out layouts)) return layouts;
+            return screen.Bounds.Height > screen.Bounds.Width ? Portrait : Landscape;
+        }
+
+        public static string LayoutNames(SnapLayout[] layouts)
+        {
+            var names = new List<string>();
+            foreach (var layout in layouts)
+            {
+                var name = "?";
+                foreach (var pair in Named)
+                    if (ReferenceEquals(pair.Value, layout)) { name = pair.Key; break; }
+                names.Add(name);
+            }
+            return string.Join(", ", names.ToArray());
+        }
 
         public static void Load()
         {
+            Landscape = new[] { Named["2x2"] };
+            Portrait = new[] { Named["3x1"] };
+            MonitorLayouts.Clear();
             var path = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "snapbar.ini");
             if (!File.Exists(path)) return;
             var common = new List<SnapLayout>();
             var landscape = new List<SnapLayout>();
             var portrait = new List<SnapLayout>();
+            var monitors = new Dictionary<string, List<SnapLayout>>(StringComparer.OrdinalIgnoreCase);
             foreach (var raw in File.ReadAllLines(path))
             {
                 var line = raw.Trim();
@@ -189,7 +221,17 @@ namespace SnapBar
                 if (eq < 0) continue;
                 var key = line.Substring(0, eq).Trim();
                 List<SnapLayout> list;
-                if (key.Equals("layout", StringComparison.OrdinalIgnoreCase)) list = common;
+                if (key.StartsWith("monitor-", StringComparison.OrdinalIgnoreCase))
+                {
+                    var id = key.Substring("monitor-".Length).Trim();
+                    if (id.Length == 0) continue;
+                    if (!monitors.TryGetValue(id, out list))
+                    {
+                        list = new List<SnapLayout>();
+                        monitors.Add(id, list);
+                    }
+                }
+                else if (key.Equals("layout", StringComparison.OrdinalIgnoreCase)) list = common;
                 else if (key.Equals("landscape-layout", StringComparison.OrdinalIgnoreCase)) list = landscape;
                 else if (key.Equals("portrait-layout", StringComparison.OrdinalIgnoreCase)) list = portrait;
                 else continue;
@@ -205,7 +247,9 @@ namespace SnapBar
             }
             if (landscape.Count > 0) Landscape = landscape.ToArray();
             if (portrait.Count > 0) Portrait = portrait.ToArray();
-            Log.Write("layouts from snapbar.ini: " + (common.Count + landscape.Count + portrait.Count));
+            foreach (var pair in monitors)
+                if (pair.Value.Count > 0) MonitorLayouts[pair.Key] = pair.Value.ToArray();
+            Log.Write("layouts from snapbar.ini: " + (common.Count + landscape.Count + portrait.Count) + ", monitor sets: " + MonitorLayouts.Count);
         }
     }
 
@@ -339,7 +383,7 @@ namespace SnapBar
             if (expanded)
             {
                 bool portrait = mon.Height > mon.Width;
-                Layouts = portrait ? SnapLayout.Portrait : SnapLayout.Landscape;
+                Layouts = SnapLayout.ForScreen(screen);
                 cardW = (int)((portrait ? 56 : 96) * scale);
                 cardH = cardW * mon.Height / mon.Width;
                 w = Layouts.Length * cardW + (Layouts.Length + 1) * pad;
@@ -460,6 +504,16 @@ namespace SnapBar
                 Native.WINEVENT_OUTOFCONTEXT | Native.WINEVENT_SKIPOWNPROCESS);
             poll.Tick += delegate { Poll(); };
             var menu = new ContextMenuStrip();
+            foreach (var screen in Screen.AllScreens)
+            {
+                var id = SnapLayout.MonitorId(screen);
+                Log.Write("monitor " + id + " device=" + screen.DeviceName + " primary=" + screen.Primary +
+                    " layouts=" + SnapLayout.LayoutNames(SnapLayout.ForScreen(screen)));
+                var item = new ToolStripMenuItem(id + " (" + screen.DeviceName + ")");
+                item.Enabled = false;
+                menu.Items.Add(item);
+            }
+            menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Exit SnapBar", null, delegate { ExitThread(); });
             tray = new NotifyIcon { Icon = MakeIcon(), Text = "SnapBar", ContextMenuStrip = menu, Visible = true };
             WarmUp();
