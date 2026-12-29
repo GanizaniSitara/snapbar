@@ -14,20 +14,23 @@ Build:
 %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe -nologo -optimize -target:winexe -out:bin\snapbar.exe snapbar.cs
 ```
 
-By default the bar shows one layout, 2x2 quarters. To choose others, put a `snapbar.ini` next to
-`snapbar.exe` with one `layout =` line per layout, in the order you want them shown, and restart
-SnapBar:
+By default the bar shows 2x2 quarters on landscape monitors and three full-width rows (`3x1`) on
+portrait monitors. To choose others, put a `snapbar.ini` next to `snapbar.exe` with one `layout =`
+line per layout, in the order you want them shown, and restart SnapBar. These lines apply to both
+monitor orientations. Use repeated `landscape-layout =` or `portrait-layout =` lines to override
+either orientation independently:
 
 ```
 # snapbar.ini
 layout = 2x2
 layout = halves
-layout = thirds
-layout = 2/3+1/3
+# landscape-layout = 2x2
+# portrait-layout = 3x1
 ```
 
-Available layouts: `2x2`, `halves`, `rows` (top/bottom), `thirds`, `2/3+1/3`, `1/3+2/3`.
-Unknown names are skipped (and reported in the log). Windows are placed flush, compensating for
-the invisible DWM borders. Windows running elevated can't be moved from a non-elevated SnapBar.
+Available layouts: `2x2`, `3x1` (three rows, one column), `halves`, `rows` (top/bottom), `thirds`
+(three columns), `2/3+1/3`, `1/3+2/3`. Unknown names are skipped (and reported in the log).
+Windows are placed flush, compensating for the invisible DWM borders. Windows running elevated can't
+be moved from a non-elevated SnapBar.
 
 Run `snapbar.exe --log` to log to `%LOCALAPPDATA%\snapbar\snapbar.log`.
